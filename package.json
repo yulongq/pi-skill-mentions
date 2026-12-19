@@ -1,6 +1,6 @@
 {
   "name": "pi-skill-mentions",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Inline / skill discovery, highlighting, and multi-skill expansion for Pi",
   "type": "module",
   "license": "MIT",

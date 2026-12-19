@@ -1,89 +1,95 @@
 # pi-skill-mentions
 
-Inline `/` skill discovery, live editor highlighting, and multi-skill expansion for [Pi](https://pi.dev).
+**Mention multiple [Pi skills](https://docs.pi.dev/latest/skills) in one prompt, right where you need them.**
 
-Mention any number of skills directly inside natural prose:
+Pi's built-in `/skill:name` command loads one skill at the start of a prompt. With this extension, type `/` mid-sentence, pick a skill with `Tab`, and keep writing.
 
 ```text
-First /skill:code-review the patch, then /skill:commit the approved changes.
+This PR adds pagination to GET /orders.
+Use /skill:api to check whether existing clients will break.
+Use /skill:code-review to look for skipped or duplicate orders.
 ```
 
-On submission, each distinct referenced skill is loaded once in order of first appearance (with frontmatter stripped and its own reference directory attached) and prepended to your prompt, keeping your original message and attached images intact.
+The model receives both sets of instructions with your message, so it doesn't have to guess which skills to read.
 
-## Installation
+## Quick start
 
-Install from npm:
-
-```bash
-pi install npm:pi-skill-mentions
-```
-
-Or install directly from GitHub:
-
-```bash
-pi install git:github.com/yulongq/pi-skill-mentions
-```
-
-Try it for a single session without modifying settings:
+Try it for one session without changing your Pi settings.
 
 ```bash
 pi -e npm:pi-skill-mentions
 ```
 
-After updating or editing a local checkout, run `/reload` inside Pi. To uninstall:
+The extension uses [your existing skills](https://docs.pi.dev/latest/skills#add-it-to-pi). Pick any skill from your list to try the steps below.
+
+1. Type `Use /` to browse skills. Keep typing to filter them. For example, `/rev` matches both `review` and `code-review`.
+2. Choose a match with the arrow keys and press `Tab`. Choosing `code-review` gives you `Use /skill:code-review` with the mention highlighted.
+3. Finish your request, adding more skills with `/` as needed. Press `Enter` to send.
+
+To keep the extension for future sessions, install the npm package.
 
 ```bash
-pi remove npm:pi-skill-mentions
+pi install npm:pi-skill-mentions
 ```
 
-## Usage
+## What the model receives
 
-### Inline discovery & completion
+In the pagination example, the model receives one prompt containing the `api` instructions, the `code-review` instructions, and your original message with any attached images. Each skill's instructions appear once, in order of first mention. The model decides how to apply them and in what order.
 
-Type `/` or `/skill:` anywhere in prose (including after spaces, newlines, quotes, brackets, or CJK punctuation) to browse and fuzzy-filter discovered skills. For example, typing `/review` matches both `review` and `code-review`.
+The extension reads each `SKILL.md` when you send, strips the frontmatter, and preserves the skill's directory for relative references.
 
-- **Navigate:** `↑`, `↓`, `PageUp`, `PageDown`, or scroll with the mouse wheel.
-- **Insert:** Press `Tab` (or click an item) to insert `/skill:<name>`. If your cursor is inside a token, the full token suffix is replaced while preserving trailing punctuation such as `.` or `)`.
-- **Dismiss:** Press `Esc` or click outside the preview list.
-- **Submit (`Enter`):** Submitting a bare skill search such as `/commit` or `Use /rev` sends your text as written. Explicit `/skill:` prefixes, built-in commands, extension commands, and filesystem paths retain Pi's native `Enter` behavior.
-- **Leading commands:** Typing `/` at the start of line 0 continues to use Pi's native command menu.
+**If the extension can't read a selected skill, it stops the entire submission and reports the error.** In TUI mode, it restores your message if the editor is empty and leaves any newer draft alone. A single leading skill command uses Pi's own loading and error handling.
 
-### Live highlighting
+## What stays literal?
 
-Valid explicit `/skill:<name>` mentions are highlighted in the editor as you type (using your theme's `selectList.selectedText` style), accurately tracking line wrapping, CJK/wide characters, emoji, combining marks, and cursor movement without coloring editor borders, code spans, or fenced code blocks.
+The extension looks for full `/skill:name` mentions of known skills in prose. You can type them yourself or use `Tab`. To quote a command from a log, put it in backticks.
 
-### Multi-skill expansion & native passthrough
+```text
+The log says `/skill:commit failed`. Use /skill:code-review to find out why.
+```
 
-- **Multiple skills:** Distinct `/skill:<name>` mentions expand once each, in order of first appearance, into `<skill name="..." location="...">` blocks with `References are relative to <dir>.` and frontmatter removed. Duplicate mentions are deduplicated.
-- **Native single-command passthrough:** A single leading `/skill:<name>` followed by a space (or end of input) — including when that same skill is mentioned again later in the prompt — passes straight through to Pi's native skill expansion. A leading `/skill:<name>` followed by a newline is expanded by this extension because Pi's native command splitter splits on spaces only.
-- **Fail-safe loading:** If reading any referenced `SKILL.md` fails, the entire submission is aborted with an error notification rather than sending the prompt without the skill, and the prompt is restored if the editor is empty (leaving any newer draft untouched).
+Here, only `code-review` loads.
 
-## Parsing & safety guarantees
+| What you type or paste | What happens |
+| --- | --- |
+| `Use /rev` followed by `Enter` | Sends the text as written, even with suggestions open. |
+| `Check GET /review` or `Open /skill:review/file` | Routes and paths stay literal, as do URLs and Markdown link targets. |
+| `Explain \/skill:review` | The backslash lets you discuss a mention without loading it. |
+| Inline or fenced code | Mentions stay literal, even in blockquoted fences or after an unclosed backtick. Indentation alone still counts as prose. |
+| A paste Pi collapses into `[paste #1 +12 lines]` | Mentions inside the paste stay literal. You can still add a skill outside it. |
 
-Only explicit `/skill:<name>` mentions matching a loaded skill in prose invoke skills. Everything else stays literal:
+## Editor shortcuts
 
-| Context | Example | Behavior |
-| --- | --- | --- |
-| Explicit skill in prose | `Run /skill:commit.` / `先用（/skill:review）` | Expands skill |
-| Bare slash name | `先别跑 /commit` / `GET /review 200` | Stays literal |
-| Inline code & unclosed backticks | `` `/skill:commit` `` / ``` ``x ` /skill:commit`` ``` | Stays literal |
-| Fenced & blockquoted code | ```` ``` ```` / `~~~` / ```` > ``` ```` | Stays literal |
-| Escaped slash | `\/skill:commit` / `\\/skill:commit` | Stays literal |
-| Collapsed bracketed paste | `[paste #1 +12 lines]` containing `/skill:commit` | Stays literal (even at start of prompt, on follow-up `Alt+Enter`, backslash-`Enter`, or after an earlier hook strips a leading prefix) |
-| Paths, routes, URIs & links | `https://host/skill:review`, `~/skill:commit`, `/skill:commit/file`, `/skill:commit.md`, `[doc](/skill:review)`, `/skill:commit?x=1`, `/skill:commit#top` | Stays literal |
-| Built-in, shell & prompt commands | `/compact /skill:commit`, `!echo /skill:commit`, `/summary\n/skill:commit` | Stays literal |
-| Extension commands | `/agents /skill:commit` vs `/agents\n/skill:commit` | Space-separated arguments stay literal; a newline after the command still allows inline skills below because Pi matches extension commands on spaces only |
-| Indented chat lines | `    Use /skill:commit` | Treated as ordinary prose (expands skill) |
+| Action | Keyboard or mouse |
+| --- | --- |
+| Move through matches | Use `Up`, `Down`, `PageUp`, `PageDown`, or the mouse wheel. |
+| Insert a mention | Press `Tab` or click a match. Completing in the middle of a name replaces the rest of it and preserves trailing punctuation. |
+| Close the list | Press `Esc` or click outside it. |
 
-**Filesystem path precedence:** If an unprefixed `/<segment>` matches an existing absolute path on disk (for example `/usr`), native filesystem path completion takes precedence over fuzzy skill matches (such as `user-review`). Type `/skill:` explicitly when searching for a skill whose name overlaps with a filesystem path.
+At the start of a prompt, `/` opens Pi's usual command menu. Existing absolute paths such as `/usr` take priority over skill suggestions. Type `/skill:` to search only skills.
 
-## Modes, settings & compatibility
+## Compatibility
 
-- **TUI, RPC, and print modes:** Interactive suggestions, highlighting, and paste tracking run in TUI mode. Explicit `/skill:<name>` expansion works in TUI, RPC, and print modes on new prompts; restored session history is never rescanned, and extension-originated inputs (`source === "extension"`) are left untouched.
-- **Dynamic discovery & reloads:** The skill and command catalog updates dynamically from Pi's command registry, picking up skills and prompt templates added via `resources_discover`, updated via `/reload`, or edited on disk without restarting Pi.
-- **`enableSkillCommands` setting:** Disabling `enableSkillCommands` in Pi settings immediately suppresses inline skill suggestions without a reload while still expanding manually typed `/skill:<name>` mentions.
-- **Custom editor coexistence:** If another extension already registered a custom editor component before `pi-skill-mentions`, that editor keeps its own rendering and key handling. `pi-skill-mentions` still registers its stacked autocomplete provider (usable via `Tab` when the editor uses Pi's provider) and paste-tracking wrapper. Automatic previews, live highlighting, and custom `Enter` handling belong to the bundled editor.
-- **Coexistence with `@tintinweb/pi-subagents`:** When loading `@tintinweb/pi-subagents` alongside `pi-skill-mentions`, load `@tintinweb/pi-subagents` first so `@agent` routing runs before inline skill expansion (and `@main ` prefix stripping preserves collapsed-paste protection).
+### Pi commands
+
+- Pi handles a leading `/skill:name` followed by a space or the end of the prompt, even if you repeat the same skill. The extension takes over if you add a different skill or put a newline immediately after the first name.
+- In the interactive editor, built-in and shell commands such as `/compact /skill:commit` and `!echo /skill:commit` don't load `commit`.
+- Skill mentions in prompt template arguments stay literal across lines.
+- Pi separates an extension command from its arguments at the first space. In `/agents /skill:review`, the mention stays literal, as do any mentions on later lines. If a newline immediately follows `/agents`, Pi treats the message as a regular prompt. The command doesn't run, and `/skill:review` on the next line loads `review`.
+
+### Modes and other extensions
+
+- Mentions work in new **TUI, RPC, and print** prompts. The extension skips restored history and input from other extensions. Suggestions, highlighting, and paste tracking require the TUI.
+- In Pi settings, set **`enableSkillCommands`** to `false` to hide suggestions immediately. Manually typed mentions still work.
+- Skills registered through `resources_discover` or `/reload` appear in suggestions automatically.
+- A **custom editor** registered first keeps its rendering and key bindings, including how it handles `Enter`. Paste tracking still works, as does `Tab` if the editor uses Pi's autocomplete provider. The bundled editor previews matches automatically, highlights mentions, and sends `Use /rev` unchanged when you press `Enter` with suggestions open.
+- Load **`@tintinweb/pi-subagents`** first so `@agent` routing runs before skill expansion. Stripping the `@main` prefix preserves collapsed paste protection.
+
+## Installation options
+
+To install directly from GitHub, run `pi install git:github.com/yulongq/pi-skill-mentions`. Run `/reload` in Pi after updating the extension or editing a local checkout.
+
+To remove the npm installation, run `pi remove npm:pi-skill-mentions`.
 
 ## Development
 
@@ -97,6 +103,4 @@ npm pack --dry-run
 
 The test suite runs against an isolated temporary Pi home and project directory and requires no model credentials or network access.
 
-## License
-
-[MIT](LICENSE)
+This project is licensed under the [MIT License](LICENSE).
