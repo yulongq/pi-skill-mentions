@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Verify release version
+        id: version
+        run: |
+          pkg_version="$(node -p "require('./package.json').version")"
+          expected_tag="v${pkg_version}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${GITHUB_REF_NAME}" != "${expected_tag}" ]; then
+              echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${pkg_version} (expected ${expected_tag})." >&2
+              exit 1
+            fi
+          fi
+          echo "tag=${expected_tag}" >> "${GITHUB_OUTPUT}"
+
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+
+      - name: Publish to npm
+        run: npm publish --provenance --access public
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              gh release create "${TAG}" --title "${TAG}" --generate-notes
+            else
+              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "${TAG}" --generate-notes
+            fi
+          fi
